@@ -8,7 +8,8 @@ from sqlalchemy import (
     Text,
     Float,
     DateTime,
-    ForeignKey
+    ForeignKey,
+     Index
 )
 from sqlalchemy.orm import relationship
 
@@ -29,6 +30,7 @@ class User(Base):
     conversations = relationship("Conversation", back_populates="user")
     performances = relationship("LearningPerformance", back_populates="user")
     documents = relationship("Document", back_populates="user")
+    chunks = relationship("DocumentChunk", back_populates="user")
 
 class Document(Base):
     __tablename__ = "documents"
@@ -98,5 +100,41 @@ class LearningPerformance(Base):
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc)
     )
-
     user = relationship("User", back_populates="performances")
+class DocumentChunk(Base):
+    __tablename__ = "document_chunks"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    document_id = Column(
+        String(36),
+        ForeignKey("documents.id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=False
+    )
+
+    chunk_index = Column(Integer, nullable=False)
+    content = Column(Text, nullable=False)
+
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc)
+    )
+
+    __table_args__ = (
+        Index("ix_document_chunks_document_id", "document_id"),
+        Index("ix_document_chunks_user_id", "user_id"),
+        Index(
+            "uq_document_chunks_document_index",
+            "document_id",
+            "chunk_index",
+            unique=True
+        ),
+    )
+
+    user = relationship("User", back_populates="chunks")

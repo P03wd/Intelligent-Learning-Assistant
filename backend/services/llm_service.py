@@ -37,9 +37,9 @@ class LLMService:
                 ),
                 "sources": []
             }
-
         context_parts = []
         sources = []
+        seen_sources = set()
 
         for chunk in retrieved_chunks:
             filename = chunk.get("filename", "Unknown source")
@@ -51,11 +51,14 @@ class LLMService:
                 f"Chunk: {chunk_index + 1}\n{content}"
             )
 
-            sources.append({
-                "filename": filename,
-                "chunk": chunk_index + 1
-            })
+            source_key = (filename, chunk_index)
 
+            if source_key not in seen_sources:
+                seen_sources.add(source_key)
+                sources.append({
+                    "filename": filename,
+                    "chunk": chunk_index + 1
+                })
         context = "\n\n".join(context_parts)
 
         system_prompt = """

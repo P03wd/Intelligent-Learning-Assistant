@@ -100,3 +100,47 @@ class PerformanceTracker:
             }
             for row in results
         }
+
+    def get_latest_total_questions(
+        self,
+        db: Session,
+        user_id: int,
+        topic: str
+    ) -> int | None:
+
+        record = (
+            db.query(LearningPerformance.total_questions)
+            .filter(
+                LearningPerformance.user_id == user_id,
+                func.lower(LearningPerformance.topic) == topic.strip().lower()
+            )
+            .order_by(LearningPerformance.id.desc())
+            .first()
+        )
+
+        return int(record[0]) if record else None
+
+    def delete_topic_performance(
+        self,
+        db: Session,
+        user_id: int,
+        topic: str
+    ) -> int:
+
+        if not topic or not topic.strip():
+            raise ValueError("Topic cannot be empty.")
+
+        deleted_count = (
+            db.query(LearningPerformance)
+            .filter(
+                LearningPerformance.user_id == user_id,
+                func.lower(LearningPerformance.topic) == topic.strip().lower()
+            )
+            .delete(synchronize_session=False)
+        )
+
+        if deleted_count == 0:
+            return 0
+
+        db.commit()
+        return deleted_count

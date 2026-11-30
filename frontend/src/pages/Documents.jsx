@@ -1,6 +1,8 @@
 
 import { useEffect, useState } from "react";
 import api from "../services/api";
+import mammoth from "mammoth/mammoth.browser";
+import DOMPurify from "dompurify";
 
 function Documents() {
   const [file, setFile] = useState(null);
@@ -13,6 +15,9 @@ function Documents() {
   const [deletingId, setDeletingId] = useState(null);
   const [previewingId, setPreviewingId] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
+
+  // Stores the converted DOCX content shown in the preview modal.
+  const [docxPreview, setDocxPreview] = useState(null);
 
   async function fetchDocuments() {
     setHistoryLoading(true);
@@ -81,11 +86,21 @@ function Documents() {
   }
 
   async function handlePreview(doc) {
-    const previewWindow = window.open("", "_blank");
+    const isDocx =
+      (doc.file_type || "").toLowerCase() === "docx" ||
+      doc.filename?.toLowerCase().endsWith(".docx");
 
-    if (!previewWindow) {
-      setError("Please allow pop-ups to preview documents.");
-      return;
+    // DOCX files are converted and displayed inside the application.
+    // PDF and TXT retain their existing browser preview behaviour.
+    let previewWindow = null;
+
+    if (!isDocx) {
+      previewWindow = window.open("", "_blank");
+
+      if (!previewWindow) {
+        setError("Please allow pop-ups to preview documents.");
+        return;
+      }
     }
 
     setPreviewingId(doc.document_id);
@@ -98,12 +113,36 @@ function Documents() {
         { responseType: "blob" }
       );
 
-      const fileUrl = URL.createObjectURL(response.data);
-      previewWindow.location.href = fileUrl;
+      if (isDocx) {
+        const arrayBuffer = await response.data.arrayBuffer();
 
-      setTimeout(() => URL.revokeObjectURL(fileUrl), 60000);
+        const result = await mammoth.convertToHtml({
+          arrayBuffer,
+        });
+
+        const sanitizedHtml = DOMPurify.sanitize(
+          result.value,
+          {
+            USE_PROFILES: {
+              html: true,
+            },
+          }
+        );
+
+        setDocxPreview({
+          filename: doc.filename,
+          html: sanitizedHtml,
+        });
+      } else {
+        const fileUrl = URL.createObjectURL(response.data);
+        previewWindow.location.href = fileUrl;
+
+        setTimeout(() => URL.revokeObjectURL(fileUrl), 60000);
+      }
     } catch (err) {
-      previewWindow.close();
+      if (previewWindow) {
+        previewWindow.close();
+      }
 
       setError(
         err.response?.data?.detail ||
@@ -112,6 +151,10 @@ function Documents() {
     } finally {
       setPreviewingId(null);
     }
+  }
+
+  function closeDocxPreview() {
+    setDocxPreview(null);
   }
 
   async function handleDownload(doc) {
@@ -415,6 +458,151 @@ function Documents() {
             ))}
           </div>
         )}
+
+      {/* DOCX Preview Modal */}
+      {docxPreview && (
+        <div
+          role="presentation"
+          onClick={closeDocxPreview}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            backgroundColor: "rgba(0, 0, 0, 0.65)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "20px",
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Preview of ${docxPreview.filename}`}
+            onClick={(event) => event.stopPropagation()}
+            style={{
+              backgroundColor: "#ffffff",
+              color: "#1f2937",
+              width: "100%",
+              maxWidth: "950px",
+              maxHeight: "90vh",
+              borderRadius: "12px",
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+              boxShadow: "0 10px 40px rgba(0, 0, 0, 0.3)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "15px",
+                padding: "16px 22px",
+                borderBottom: "1px solid #e5e7eb",
+              }}
+            >
+              <h2
+                style={{
+                  fontSize: "18px",
+                  margin: 0,
+                  overflowWrap: "anywhere",
+                }}
+              >
+                {docxPreview.filename}
+              </h2>
+
+              <button
+                type="button"
+                onClick={closeDocxPreview}
+                aria-label="Close document preview"
+                style={{
+                  border: "none",
+                  background: "#e5e7eb",
+                  color: "#111827",
+                  borderRadius: "6px",
+                  padding: "8px 13px",
+                  cursor: "pointer",
+                  fontWeight: "600",
+                  flexShrink: 0,
+                }}
+              >
+                Close
+              </button>
+            </div>
+
+            <div
+              style={{
+                padding: "28px",
+                overflowY: "auto",
+                lineHeight: "1.7",
+                fontSize: "15px",
+                overflowWrap: "break-word",
+              }}
+            >
+              <div
+                className="docx-preview-content"
+                dangerouslySetInnerHTML={{
+                  __html: docxPreview.html,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      <style>
+        {`
+          .docx-preview-content {
+            color: #1f2937;
+            line-height: 1.7;
+          }
+
+          .docx-preview-content h1,
+          .docx-preview-content h2,
+          .docx-preview-content h3,
+          .docx-preview-content h4 {
+            color: #111827;
+            margin-top: 1.4em;
+            margin-bottom: 0.6em;
+          }
+
+          .docx-preview-content p {
+            margin: 0.8em 0;
+          }
+
+          .docx-preview-content table {
+            border-collapse: collapse;
+            width: 100%;
+            margin: 16px 0;
+          }
+
+          .docx-preview-content th,
+          .docx-preview-content td {
+            border: 1px solid #d1d5db;
+            padding: 8px;
+            text-align: left;
+          }
+
+          .docx-preview-content img {
+            max-width: 100%;
+            height: auto;
+          }
+
+          .docx-preview-content pre {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+          }
+
+          .docx-preview-content blockquote {
+            border-left: 4px solid #d1d5db;
+            margin-left: 0;
+            padding-left: 16px;
+            color: #4b5563;
+          }
+        `}
+      </style>
     </div>
   );
 }

@@ -15,6 +15,23 @@ class VectorStore:
         self.index = faiss.IndexFlatIP(dimension)
         self.metadata = []
 
+    def _normalize_embeddings(self, embeddings: np.ndarray) -> np.ndarray:
+        embeddings = np.asarray(embeddings, dtype="float32")
+
+        if embeddings.ndim != 2 or embeddings.shape[1] != self.dimension:
+            raise ValueError("Embedding dimensions do not match the index.")
+
+        if not np.all(np.isfinite(embeddings)):
+            raise ValueError("Embeddings contain invalid values.")
+
+        return np.ascontiguousarray(
+            embeddings / np.maximum(
+                np.linalg.norm(embeddings, axis=1, keepdims=True),
+                1e-12
+            ),
+            dtype="float32"
+        )
+
     def add_documents(
         self,
         embeddings: np.ndarray,
@@ -24,13 +41,12 @@ class VectorStore:
         if len(embeddings) != len(chunks):
             raise ValueError("Embedding and chunk counts must match.")
 
-        if embeddings.ndim != 2 or embeddings.shape[1] != self.dimension:
-            raise ValueError("Embedding dimensions do not match the index.")
-
         if len(chunks) == 0:
             return
 
-        self.index.add(embeddings.astype("float32"))
+        normalized_embeddings = self._normalize_embeddings(embeddings)
+
+        self.index.add(normalized_embeddings)
         self.metadata.extend(chunks)
 
     def remove_last_documents(self, count: int) -> None:
@@ -106,7 +122,8 @@ class VectorStore:
         self,
         query_embedding: np.ndarray,
         top_k: int = 3,
-        user_id: int | None = None
+        user_id: int | None = None,
+        document_id: str | None = None
     ) -> list[dict]:
 
         if self.index.ntotal == 0:
@@ -118,14 +135,15 @@ class VectorStore:
         if user_id is None:
             raise ValueError("User ID is required for document retrieval.")
 
-        # Search all vectors so another user's documents
-        # cannot hide relevant results belonging to this user.
+        normalized_query = self._normalize_embeddings(query_embedding)
+
         scores, indices = self.index.search(
-            query_embedding.astype("float32"),
+            normalized_query,
             self.index.ntotal
         )
 
         results = []
+        seen_content = set()
 
         for score, index_id in zip(scores[0], indices[0]):
             if index_id < 0:
@@ -133,10 +151,21 @@ class VectorStore:
 
             result = self.metadata[int(index_id)].copy()
 
-            # Return only documents belonging to this user.
             if result.get("user_id") != user_id:
                 continue
 
+            if (
+                document_id is not None
+                and result.get("document_id") != document_id
+            ):
+                continue
+
+            content_key = result.get("content", "").strip()
+
+            if not content_key or content_key in seen_content:
+                continue
+
+            seen_content.add(content_key)
             result["similarity_score"] = float(score)
             results.append(result)
 

@@ -21,14 +21,12 @@ adaptive_learning = AdaptiveLearning()
 
 class PerformanceRequest(BaseModel):
     topic: str = Field(min_length=1, max_length=100)
-    score: float = Field(ge=0)
-    total_questions: int = Field(gt=0)
-
+    score: int = Field(ge=1, le=10)
+    total_questions: int = Field(ge=1, le=10)
 
 class AdaptiveRequest(BaseModel):
     topic: str = Field(min_length=1, max_length=100)
     average_score: float = Field(ge=0, le=100)
-
 
 class PracticeRequest(BaseModel):
     topic: str = Field(min_length=1, max_length=100)
@@ -75,6 +73,34 @@ def get_performance(
         "status": "success"
     }
 
+@router.delete("/performance/{topic}")
+def delete_topic_performance(
+    topic: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    try:
+        deleted_count = performance_tracker.delete_topic_performance(
+            db=db,
+            user_id=current_user.id,
+            topic=topic
+        )
+
+        if deleted_count == 0:
+            raise HTTPException(
+                status_code=404,
+                detail="No performance records found for this topic."
+            )
+
+        return {
+            "message": "Topic performance deleted successfully.",
+            "deleted_records": deleted_count,
+            "status": "success"
+        }
+
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
 
 @router.get("/recommendations")
 def get_recommendations(
@@ -113,25 +139,35 @@ def generate_practice_questions(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    weak_topics = performance_tracker.identify_weak_topics(
-        db=db,
-        user_id=current_user.id
-    )
+    performance_summary = performance_tracker.get_performance_summary(
+    db=db,
+    user_id=current_user.id
+)
 
     selected_topic = next(
-        (
-            item for item in weak_topics
-            if item["topic"].strip().lower() == request.topic.strip().lower()
-        ),
-        None
-    )
-
+    (
+        {"topic": topic, **data}
+        for topic, data in performance_summary.items()
+        if topic.strip().lower() == request.topic.strip().lower()
+    ),
+    None
+)
     if selected_topic is None:
         raise HTTPException(
             status_code=400,
-            detail="Practice questions can only be generated for your recorded weak topics."
+            detail="Practice questions can only be generated for topics in your saved performance history."
         )
+    question_count = performance_tracker.get_latest_total_questions(
+        db=db,
+        user_id=current_user.id,
+        topic=selected_topic["topic"]
+    )
 
+    if question_count is None:
+        raise HTTPException(
+            status_code=400,
+            detail="No saved question count found for this topic."
+        )
     adaptation = adaptive_learning.adapt_learning(
         topic=selected_topic["topic"],
         average_score=selected_topic["average_score"]
@@ -146,14 +182,15 @@ def generate_practice_questions(
             language=request.language,
             code="",
             task="practice",
+            question_count=question_count,
             question=(
-                f"Generate five personalized practice questions about "
-                f"{selected_topic['topic']}. "
+                f"Generate exactly {question_count} personalized practice "
+                f"questions about {selected_topic['topic']}. "
                 f"The student's learning level is {learning_level}. "
                 f"Adapt the difficulty to this level. "
                 f"Include answers and clear explanations for every question. "
                 f"Focus on improving this student's weak topic."
-            )
+           )
         )
 
         return {

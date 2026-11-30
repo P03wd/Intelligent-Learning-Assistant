@@ -1,6 +1,8 @@
 
 from config import VECTOR_DB_PATH
+from database import SessionLocal
 from embeddings.generator import EmbeddingGenerator
+from models import Document, DocumentChunk
 from rag.pipeline import build_document_chunks
 from rag.vector_store import VectorStore
 
@@ -8,7 +10,71 @@ _embedding_generator = None
 _vector_store = None
 
 
-def get_knowledge_base():
+def _restore_knowledge_base(
+    vector_store,
+    embedding_generator,
+    db=None
+):
+    """
+    Rebuild the FAISS index from persistent PostgreSQL chunks.
+
+    Uses the supplied database session when available.
+    Otherwise, creates and closes its own session.
+    """
+    own_session = db is None
+
+    if own_session:
+        db = SessionLocal()
+
+    try:
+        stored_chunks = (
+            db.query(DocumentChunk, Document)
+            .join(
+                Document,
+                DocumentChunk.document_id == Document.id
+            )
+            .order_by(
+                DocumentChunk.document_id,
+                DocumentChunk.chunk_index
+            )
+            .all()
+        )
+
+        if not stored_chunks:
+            print("No persistent document chunks found.")
+            return
+
+        chunks = []
+
+        for chunk_record, document in stored_chunks:
+            chunks.append({
+                "document_id": chunk_record.document_id,
+                "user_id": chunk_record.user_id,
+                "filename": document.filename,
+                "file_type": document.file_type,
+                "chunk_index": chunk_record.chunk_index,
+                "content": chunk_record.content
+            })
+
+        texts = [chunk["content"] for chunk in chunks]
+
+        embeddings = embedding_generator.generate_embeddings(texts)
+
+        vector_store.add_documents(embeddings, chunks)
+
+        vector_store.save("learning_assistant")
+
+        print(
+            f"Knowledge base restored from PostgreSQL: "
+            f"{len(chunks)} chunks loaded."
+        )
+
+    finally:
+        if own_session:
+            db.close()
+
+
+def get_knowledge_base(db=None):
     global _embedding_generator, _vector_store
 
     if _embedding_generator is None:
@@ -16,14 +82,16 @@ def get_knowledge_base():
 
     if _vector_store is None:
         dimension = _embedding_generator.get_embedding_dimension()
-        _vector_store = VectorStore(dimension)
+        vector_store = VectorStore(dimension)
 
-        index_path = VECTOR_DB_PATH / "learning_assistant.faiss"
-        metadata_path = VECTOR_DB_PATH / "learning_assistant.json"
+        # Rebuild FAISS from PostgreSQL
+        _restore_knowledge_base(
+            vector_store,
+            _embedding_generator,
+            db
+        )
 
-        if index_path.exists() and metadata_path.exists():
-            _vector_store.load("learning_assistant")
-            print("Existing knowledge base loaded.")
+        _vector_store = vector_store
 
     return _embedding_generator, _vector_store
 
@@ -31,10 +99,11 @@ def get_knowledge_base():
 def ingest_document(
     file_path: str,
     document_id: str,
-    user_id: int
+    user_id: int,
+    db=None
 ) -> dict:
 
-    embedding_generator, vector_store = get_knowledge_base()
+    embedding_generator, vector_store = get_knowledge_base(db)
 
     document_data = build_document_chunks(
         file_path=file_path,
@@ -43,20 +112,39 @@ def ingest_document(
     )
 
     chunks = document_data["chunks"]
+
     texts = [chunk["content"] for chunk in chunks]
 
     embeddings = embedding_generator.generate_embeddings(texts)
 
     added_count = len(chunks)
 
+    vectors_added = False
+
     try:
+        if db is not None and chunks:
+            persistent_chunks = [
+                DocumentChunk(
+                    document_id=chunk["document_id"],
+                    user_id=chunk["user_id"],
+                    chunk_index=chunk["chunk_index"],
+                    content=chunk["content"]
+                )
+                for chunk in chunks
+            ]
+
+            db.add_all(persistent_chunks)
+            db.flush()
+
         vector_store.add_documents(embeddings, chunks)
+        vectors_added = True
+
         vector_store.save("learning_assistant")
 
     except Exception:
-        vector_store.remove_last_documents(added_count)
+        if vectors_added and added_count > 0:
+            vector_store.remove_last_documents(added_count)
         raise
-
     return {
         "document_id": document_id,
         "user_id": user_id,
@@ -65,10 +153,14 @@ def ingest_document(
         "total_vectors": vector_store.index.ntotal,
         "status": "indexed successfully"
     }
+
+
 def search_knowledge_base(
     question: str,
     top_k: int = 3,
-    user_id: int | None = None
+    user_id: int | None = None,
+    db=None,
+    document_id: str | None = None
 ) -> list[dict]:
 
     if not question or not question.strip():
@@ -80,14 +172,15 @@ def search_knowledge_base(
     if user_id is None:
         raise ValueError("User ID is required for document retrieval.")
 
-    embedding_generator, vector_store = get_knowledge_base()
+    embedding_generator, vector_store = get_knowledge_base(db)
 
     query_embedding = embedding_generator.generate_embeddings(
         [question.strip()]
     )
 
     return vector_store.search(
-        query_embedding,
-        top_k=top_k,
-        user_id=user_id
-    )
+    query_embedding,
+    top_k=top_k,
+    user_id=user_id,
+    document_id=document_id
+)

@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import Conversation, ChatMessage, User
+from models import Conversation, ChatMessage, User, Document
 from dependencies import get_current_user
 from rag.knowledge_base import search_knowledge_base
 from services.llm_service import LLMService
@@ -25,12 +25,12 @@ class ConversationMessage(BaseModel):
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     conversation_id: int | None = None
+    document_id: str | None = None
     conversation_history: list[ConversationMessage] = Field(
         default_factory=list,
         max_length=10
     )
     top_k: int = Field(default=3, ge=1, le=5)
-
 
 @router.post("/ask")
 def ask_question(
@@ -57,6 +57,17 @@ def ask_question(
             )
             db.add(conversation)
             db.flush()
+        if request.document_id is not None:
+            selected_document = db.query(Document).filter(
+                Document.id == request.document_id,
+                Document.user_id == current_user.id
+            ).first()
+
+            if selected_document is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Document not found."
+                )
 
         previous_messages = (
             db.query(ChatMessage)
@@ -108,14 +119,21 @@ def ask_question(
                 retrieval_query += " " + request.question
 
         retrieved_chunks = search_knowledge_base(
-            retrieval_query,
-            top_k=request.top_k,
-            user_id=current_user.id
+    retrieval_query,
+    top_k=request.top_k,
+    user_id=current_user.id,
+    db=db,
+    document_id=request.document_id
+)
+
+        similarity_threshold = (
+            0.25 if request.document_id is not None
+            else MIN_SIMILARITY_SCORE
         )
 
         relevant_chunks = [
             chunk for chunk in retrieved_chunks
-            if chunk["similarity_score"] >= MIN_SIMILARITY_SCORE
+            if chunk["similarity_score"] >= similarity_threshold
         ]
 
         ai_service = LLMService()

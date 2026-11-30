@@ -1,13 +1,24 @@
 
 import { useState, useEffect, useRef } from "react";
 import api from "../services/api";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
+function formatAssistantMarkdown(content) {
+  if (!content) return "";
+
+  return content
+    .replace(/\\([*_`])/g, "$1")
+    .replace(/\\\./g, ".")
+    .replace(/&#x20;/gi, " ");
+}
 function Chatbot() {
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState([]);
   const [conversations, setConversations] = useState([]);
   const [conversationId, setConversationId] = useState(null);
-
+  const [documents, setDocuments] = useState([]);
+  const [selectedDocumentId, setSelectedDocumentId] = useState("");
   const [selectedConversations, setSelectedConversations] = useState([]);
   const [selectedMessages, setSelectedMessages] = useState([]);
 
@@ -22,8 +33,18 @@ function Chatbot() {
   const fileInputRef = useRef(null);
 
   useEffect(() => {
-    loadConversations();
-  }, []);
+  loadConversations();
+  loadDocuments();
+}, []);
+
+async function loadDocuments() {
+  try {
+    const response = await api.get("/documents/");
+    setDocuments(Array.isArray(response.data) ? response.data : []);
+  } catch (err) {
+    console.error("Unable to load documents:", err);
+  }
+}
 
   async function loadConversations() {
     try {
@@ -187,7 +208,7 @@ function Chatbot() {
       );
 
       setFile(null);
-
+      await loadDocuments();
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
@@ -219,10 +240,11 @@ function Chatbot() {
 
     try {
       const response = await api.post("/chat/ask", {
-        question: currentQuestion,
-        conversation_id: conversationId,
-        top_k: 3,
-      });
+  question: currentQuestion,
+  conversation_id: conversationId,
+  document_id: selectedDocumentId || null,
+  top_k: 3,
+});
 
       setConversationId(response.data.conversation_id);
 
@@ -390,7 +412,55 @@ function Chatbot() {
               <p className="error-message">{uploadError}</p>
             )}
           </div>
+                {/* Select document for focused questions */}
+<div
+  style={{
+    padding: "12px 15px",
+    marginBottom: "15px",
+    border: "1px solid #ddd",
+    borderRadius: "8px",
+  }}
+>
+  <label
+    htmlFor="chat-document-select"
+    style={{
+      display: "block",
+      marginBottom: "8px",
+      fontWeight: "600",
+    }}
+  >
+    Choose Learning Document
+  </label>
 
+  <select
+    id="chat-document-select"
+    value={selectedDocumentId}
+    onChange={(event) => setSelectedDocumentId(event.target.value)}
+    disabled={loading}
+    style={{
+      width: "100%",
+      padding: "10px",
+      borderRadius: "6px",
+      border: "1px solid #ccc",
+    }}
+  >
+    <option value="">All uploaded documents</option>
+
+    {documents.map((document) => (
+      <option
+        key={document.document_id}
+        value={document.document_id}
+      >
+        {document.filename}
+      </option>
+    ))}
+  </select>
+
+  <p style={{ fontSize: "13px", marginBottom: 0 }}>
+    Select a document to focus your questions on its contents.
+    Choose "All uploaded documents" to search across your materials.
+  </p>
+</div>
           {/* Chat messages */}
           <div className="chat-messages">
             {messages.map((message, index) => (
@@ -423,7 +493,36 @@ function Chatbot() {
                   </strong>
                 </div>
 
-                <p>{message.content}</p>
+                {message.role === "assistant" ? (
+  <div className="assistant-markdown">
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        h1: ({ children }) => <h1>{children}</h1>,
+        h2: ({ children }) => <h2>{children}</h2>,
+        h3: ({ children }) => <h3>{children}</h3>,
+        p: ({ children }) => <p>{children}</p>,
+        ul: ({ children }) => <ul>{children}</ul>,
+        ol: ({ children }) => <ol>{children}</ol>,
+        li: ({ children }) => <li>{children}</li>,
+        strong: ({ children }) => <strong>{children}</strong>,
+        blockquote: ({ children }) => (
+          <blockquote>{children}</blockquote>
+        ),
+        pre: ({ children }) => (
+          <pre style={{ overflowX: "auto" }}>{children}</pre>
+        ),
+        code: ({ children, className }) => (
+          <code className={className}>{children}</code>
+        ),
+      }}
+    >
+      {formatAssistantMarkdown(message.content)}
+    </ReactMarkdown>
+  </div>
+) : (
+  <p>{message.content}</p>
+)}
 
                 {message.sources?.length > 0 && (
                   <div>

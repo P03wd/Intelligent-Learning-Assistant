@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import Document, User
+from models import Document, DocumentChunk, User
 from api.auth import get_current_user
 from config import UPLOAD_DIR
 from document_processor.processor import (
@@ -106,24 +106,33 @@ async def upload_document(
         if not extracted_text or not extracted_text.strip():
             raise ValueError("No readable text found in the uploaded file.")
 
-        result = ingest_document(
-            file_path=str(saved_path),
-            document_id=document_id,
-            user_id=current_user.id
-        )
-
-        ingested = True
-
+        # Create the Document record before inserting its chunks.
+        # flush() sends the INSERT without committing the transaction.
         document = Document(
             id=document_id,
             user_id=current_user.id,
             filename=filename,
             file_type=extension.lstrip("."),
             character_count=len(extracted_text),
-            total_chunks=result["total_chunks"]
+            total_chunks=0
         )
 
         db.add(document)
+        db.flush()
+
+        # Persist chunks in PostgreSQL and index them in FAISS.
+        result = ingest_document(
+            file_path=str(saved_path),
+            document_id=document_id,
+            user_id=current_user.id,
+            db=db
+        )
+
+        ingested = True
+
+        document.total_chunks = result["total_chunks"]
+
+        # Commit document and chunks together.
         db.commit()
         db.refresh(document)
 
@@ -296,11 +305,17 @@ def delete_document(
     snapshot = None
 
     try:
-        _, vector_store = get_knowledge_base()
+        _, vector_store = get_knowledge_base(db=db)
         snapshot = vector_store.create_snapshot()
 
         vector_store.remove_document(document_id)
         vector_store.save("learning_assistant")
+
+        # Explicitly delete persistent chunks for this document.
+        db.query(DocumentChunk).filter(
+            DocumentChunk.document_id == document_id,
+            DocumentChunk.user_id == current_user.id
+        ).delete(synchronize_session=False)
 
         db.delete(document)
         db.commit()

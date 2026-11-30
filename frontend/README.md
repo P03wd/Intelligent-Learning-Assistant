@@ -1,82 +1,109 @@
-# Intelligent Learning Assistant - Frontend
+# Intelligent Learning Assistant – Frontend
 
-React-based frontend for the ArchintX AI-Powered Intelligent Learning Assistant.
+A React-based frontend for the **ArchintX AI-Powered Intelligent Learning Assistant**, an interactive platform designed to support students through AI-powered learning, coding assistance, document management, and personalized learning recommendations.
 
 ## Features
 
-### Authentication
+### 1. Authentication
 - User registration and login.
-- JWT-based authenticated API communication.
+- JWT-based authentication for secure API communication.
 - Logout functionality.
 
-### AI Chatbot
-- Conversational AI chatbot.
-- Follow-up questions with conversation context.
-- Chat history.
-- Selection-based deletion of conversations and individual messages.
+### 2. AI Chatbot
+- Interactive conversational AI chatbot.
+- Context-aware follow-up questions.
+- Conversation history management.
+- Individual message deletion.
+- Conversation deletion.
 
-### Document Management
-- Upload PDF, DOCX, and TXT learning materials.
+### 3. Document Management
+- Upload learning materials in PDF, DOCX, and TXT formats.
 - View uploaded document information.
-- Preview uploaded documents.
-- Download uploaded documents.
+- Preview and download uploaded documents.
 - Delete uploaded documents.
-- Course-material question answering.
+- Ask questions based on uploaded course materials.
 
-### AI Coding Assistant
+### 4. AI Coding Assistant
 - Programming assistance for Python, C, C++, Java, and SQL.
-- Code explanations and debugging suggestions.
-- Code examples and practice questions.
+- Code explanation.
+- Debugging assistance.
+- Programming examples.
+- Practice questions with solutions and explanations.
 
-### Personalized Learning
+### 5. Personalized Learning
 - Personalized learning dashboard.
-- Performance tracking.
+- Learning performance tracking.
 - Weak-topic identification.
-- Adaptive learning recommendations.
-- Personalized practice questions with answers and explanations.
+- Adaptive difficulty-level recommendations.
+- Personalized practice questions based on learning performance.
+- Answers and explanations for practice questions.
+
+### 6. Dashboard
+- Overview of learning activities.
+- Document and conversation statistics.
+- Learning performance insights.
+- Quick access to application modules.
 
 ## Technology Stack
 
-- React
-- Vite
-- JavaScript
-- React Router
-- React Markdown
-- Recharts
-- Axios
+| Technology | Purpose |
+|---|---|
+| React | Frontend UI development |
+| Vite | Development server and build tool |
+| JavaScript | Application logic |
+| React Router | Client-side navigation |
+| Axios | Backend API communication |
+| React Markdown | Rendering AI-generated Markdown responses |
+| Remark GFM | GitHub Flavored Markdown support |
+| Recharts | Data visualization |
+| CSS | Styling and responsive UI |
 
 ## Project Structure
 
 ```text
 frontend/
+├── public/
 ├── src/
 │   ├── pages/
+│   │   ├── Chatbot.jsx
+│   │   ├── CodingAssistant.jsx
+│   │   ├── Dashboard.jsx
+│   │   ├── Documents.jsx
+│   │   └── PersonalizedLearning.jsx
 │   ├── services/
+│   │   └── api.js
 │   ├── App.jsx
-│   └── App.css
-├── public/
+│   ├── App.css
+│   └── main.jsx
+├── .env
 ├── package.json
+├── package-lock.json
 └── README.md
 ```
 
 ## Installation and Setup
 
 ### Prerequisites
+
 - Node.js
 - npm
 - Running FastAPI backend
 
-### 1. Install Dependencies
+### 1. Navigate to the Frontend Directory
 
-From the frontend directory:
+```cmd
+cd frontend
+```
+
+### 2. Install Dependencies
 
 ```cmd
 npm install
 ```
 
-### 2. Configure Backend URL
+### 3. Configure Environment Variables
 
-Create a `.env` file inside the frontend directory:
+Create a `.env` file inside the `frontend` directory:
 
 ```env
 VITE_API_URL=http://127.0.0.1:8000
@@ -84,48 +111,59 @@ VITE_API_URL=http://127.0.0.1:8000
 
 For production, configure `VITE_API_URL` with the deployed backend URL in the Vercel project environment variables.
 
-### 3. Start Development Server
+### 4. Start the Development Server
 
 ```cmd
 npm run dev
 ```
 
-Open:
+Open the application in your browser:
 
 http://localhost:5173
 
 ## Production Build
 
-Run:
+To generate an optimized production build, run:
 
 ```cmd
 npm run build
 ```
 
-The production-ready files are generated in the `dist` directory.
+The generated production files are stored in the `dist/` directory.
 
-## Backend Connection
+To run the production build locally for preview:
 
-The frontend communicates with the FastAPI backend through Axios.
+```cmd
+npm run preview
+```
 
-Default local backend:
+## Backend Integration
+
+The frontend communicates with the FastAPI backend using Axios.
+
+**Local Backend URL:**
 
 http://127.0.0.1:8000
 
-API documentation:
+**API Documentation:**
 
 http://127.0.0.1:8000/docs
 
-The Axios API client automatically attaches the JWT access token to authenticated requests.
+The API service manages backend communication and automatically attaches the JWT access token to authenticated requests.
 
 ## Deployment
 
-Production frontend:
+The frontend is deployed on Vercel.
 
+**Live Application:**  
 https://intelligent-learning-assistant-amber.vercel.app
 
-Backend API:
-
+**Backend API:**  
 https://intelligent-learning-assistant-u0ad.onrender.com
 
-The frontend is deployed using Vercel and communicates with the deployed FastAPI backend.
+The production frontend communicates with the deployed FastAPI backend through the configured API URL.
+
+## Application Purpose
+
+The Intelligent Learning Assistant provides an integrated learning environment where students can interact with AI, study uploaded course materials, improve programming skills, and receive personalized learning recommendations based on their performance.
+

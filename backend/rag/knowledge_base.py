@@ -9,6 +9,7 @@ from rag.vector_store import VectorStore
 _embedding_generator = None
 _vector_store = None
 
+RESTORE_BATCH_SIZE = 32
 
 def _restore_knowledge_base(
     vector_store,
@@ -18,6 +19,7 @@ def _restore_knowledge_base(
     """
     Rebuild the FAISS index from persistent PostgreSQL chunks.
 
+    Restores chunks in batches to reduce peak memory usage.
     Uses the supplied database session when available.
     Otherwise, creates and closes its own session.
     """
@@ -37,17 +39,29 @@ def _restore_knowledge_base(
                 DocumentChunk.document_id,
                 DocumentChunk.chunk_index
             )
-            .all()
+            .yield_per(RESTORE_BATCH_SIZE)
         )
 
-        if not stored_chunks:
-            print("No persistent document chunks found.")
-            return
+        batch = []
+        total_restored = 0
 
-        chunks = []
+        def process_batch(chunks):
+            if not chunks:
+                return
+
+            texts = [chunk["content"] for chunk in chunks]
+
+            embeddings = embedding_generator.generate_embeddings(texts)
+
+            if len(embeddings) != len(chunks):
+                raise ValueError(
+                    "Embedding count does not match restored chunk count."
+                )
+
+            vector_store.add_documents(embeddings, chunks)
 
         for chunk_record, document in stored_chunks:
-            chunks.append({
+            batch.append({
                 "document_id": chunk_record.document_id,
                 "user_id": chunk_record.user_id,
                 "filename": document.filename,
@@ -56,17 +70,24 @@ def _restore_knowledge_base(
                 "content": chunk_record.content
             })
 
-        texts = [chunk["content"] for chunk in chunks]
+            if len(batch) >= RESTORE_BATCH_SIZE:
+                process_batch(batch)
+                total_restored += len(batch)
+                batch = []
 
-        embeddings = embedding_generator.generate_embeddings(texts)
+        if batch:
+            process_batch(batch)
+            total_restored += len(batch)
 
-        vector_store.add_documents(embeddings, chunks)
+        if total_restored == 0:
+            print("No persistent document chunks found.")
+            return
 
         vector_store.save("learning_assistant")
 
         print(
             f"Knowledge base restored from PostgreSQL: "
-            f"{len(chunks)} chunks loaded."
+            f"{total_restored} chunks loaded."
         )
 
     finally:
